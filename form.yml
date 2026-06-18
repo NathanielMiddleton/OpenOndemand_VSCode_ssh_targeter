@@ -1,0 +1,39 @@
+---
+cluster: "*"
+form:
+  - host_alias
+  - bc_num_hours
+  - cpus
+  - memory_gb
+  - gpus
+  - partition
+attributes:
+  host_alias:
+    label: "SSH host alias to create"
+    value: "hpc-job"
+    help: >
+      The name you'll use in `ssh <alias>` and in the generated ~/.ssh/config
+      block. Pick anything memorable.
+  bc_num_hours:
+    label: "Walltime (hours)"
+    value: 4
+    min: 1
+    max: 168
+  cpus:
+    label: "CPUs"
+    value: 4
+    min: 1
+    max: 64
+  memory_gb:
+    label: "Memory (GB)"
+    value: 16
+    min: 1
+    max: 512
+  gpus:
+    label: "GPUs"
+    value: 0
+    min: 0
+    max: 8
+  partition:
+    label: "Partition (optional)"
+    value: ""

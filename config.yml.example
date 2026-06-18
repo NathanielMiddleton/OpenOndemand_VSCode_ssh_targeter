@@ -1,0 +1,24 @@
+# config.yml.example — site settings template for "HPC SSH Session".
+#
+# SETUP: copy this to config.yml (the installer does this for you), then adjust
+# if needed and re-publish the app.
+#   cp config.yml.example config.yml && $EDITOR config.yml
+#
+# Read by view.html.erb at render time.
+
+# The login/jump host users SSH into from their own machines. This is the host
+# placed in the generated ProxyJump line. REQUIRED.
+login_host: "login_to_hpc.corp.wahooo.edu"
+
+# Optional: a friendly cluster name shown in the instructions.
+cluster_name: "Wahooo HPC"
+
+# Optional: if compute nodes are reachable through the login host only via a
+# specific SSH user different from the OnDemand username, set it; otherwise the
+# user's own username is used.
+# remote_user_override: ""
+
+# Optional: extra SSH config lines injected into the generated host block
+# (e.g. ForwardAgent). One per list item.
+extra_ssh_config: []
+  # - "ForwardAgent yes"

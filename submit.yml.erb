@@ -1,0 +1,18 @@
+---
+batch_connect:
+  template: "basic"
+script:
+  native:
+    - "--nodes=1"
+    - "--cpus-per-task=<%= cpus.blank? ? 4 : cpus.to_i %>"
+    - "--mem=<%= (memory_gb.blank? ? 16 : memory_gb.to_i) %>G"
+    - "--time=<%= (bc_num_hours.blank? ? 4 : bc_num_hours.to_i) * 60 %>"
+<%- unless gpus.blank? || gpus.to_i == 0 -%>
+    - "--gres=gpu:<%= gpus.to_i %>"
+<%- end -%>
+<%- unless partition.blank? -%>
+    - "--partition=<%= partition %>"
+<%- end -%>
+<%- unless account.blank? -%>
+    - "--account=<%= account %>"
+<%- end -%>

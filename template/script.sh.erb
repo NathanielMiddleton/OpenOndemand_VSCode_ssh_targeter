@@ -1,0 +1,48 @@
+#!/bin/bash
+# Main session process: run the system sshd INSIDE this Slurm job.
+#
+# Because sshd is launched here (a child of the job step), it — and every shell
+# a user opens through it — lives inside the job's cgroup, so sessions are bound
+# by the job's CPU/memory/GPU limits. sshd stays in the foreground (-D) so the
+# batch_connect session stays alive for the walltime.
+#
+# The port comes from $port, which before.sh exported and OnDemand persisted
+# (and made available to the connect view). Auth uses sshd's default
+# AuthorizedKeysFile (~/.ssh/authorized_keys), so the same key/agent that gets
+# the user to the login host authenticates the final hop. Key-only; no PAM.
+set -o pipefail
+
+SESSION_DIR="${PWD}/.session-ssh"
+mkdir -p "${SESSION_DIR}"
+chmod 700 "${SESSION_DIR}"
+
+LOGFILE="${SESSION_DIR}/sshd.log"
+PIDFILE="${SESSION_DIR}/sshd.pid"
+
+# Per-session host key (the server's identity for this job).
+HOST_KEY="${SESSION_DIR}/ssh_host_ed25519_key"
+[ -f "${HOST_KEY}" ] || ssh-keygen -t ed25519 -f "${HOST_KEY}" -N "" -q
+
+echo "Starting sshd on $(hostname -f 2>/dev/null || hostname):${port}; log at ${LOGFILE}"
+echo "Connect by tunneling through the login host (see the OnDemand app)."
+
+# Use exec to handle signals properly; pass minimal, explicit options to sshd.
+exec /usr/sbin/sshd \
+  -D \
+  -f /dev/null \
+  -p "${port}" \
+  -h "${HOST_KEY}" \
+  -o "UsePAM=no" \
+  -o "PasswordAuthentication=no" \
+  -o "KbdInteractiveAuthentication=no" \
+  -o "ChallengeResponseAuthentication=no" \
+  -o "PubkeyAuthentication=yes" \
+  -o "PermitRootLogin=no" \
+  -o "AllowTcpForwarding=yes" \
+  -o "PermitTunnel=yes" \
+  -o "GatewayPorts=no" \
+  -o "X11Forwarding=no" \
+  -o "ClientAliveInterval=60" \
+  -o "ClientAliveCountMax=3" \
+  -o "PidFile=${PIDFILE}" \
+  -E "${LOGFILE}"

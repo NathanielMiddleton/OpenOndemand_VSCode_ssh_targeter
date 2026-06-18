@@ -1,0 +1,12 @@
+---
+name: Remote VSCode SSH Target
+category: Interactive Apps
+subcategory: Servers
+role: batch_connect
+description: |
+  Reserve a compute node and open an SSH server on it that waits for your
+  connection. The server runs inside the Slurm job, so any shell you open
+  through it is bound by the job's CPU, memory, and GPU limits. When the
+  session is running, this app shows a ready-to-paste ~/.ssh/config block that
+  tunnels through the login node, with setup steps for macOS, Linux, and
+  Windows.

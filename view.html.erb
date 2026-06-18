@@ -1,0 +1,271 @@
+<%-
+  # ---- Gather facts ---------------------------------------------------------
+  require "yaml"
+  cfg = {}
+  begin
+    cfg = YAML.safe_load(File.read(File.join(File.dirname(__FILE__), "config.yml"))) || {}
+  rescue
+    cfg = {}
+  end
+  login_host   = cfg["login_host"] || "hpc.corp.alleninstitute.org"
+  cluster_name = cfg["cluster_name"] || "Allen Institute"
+  extra_cfg    = cfg["extra_ssh_config"] || []
+
+  # Session facts come from OnDemand's connection info, exposed to this view as
+  # the `host` and `port` variables once the connection file is populated. In
+  # this binding, referencing an attribute that isn't set raises NameError
+  # (defined? is not reliable here), so we look them up with a rescue and fall
+  # back to a placeholder if they're not available yet.
+  node_fqdn = begin
+    (host && !host.to_s.empty?) ? host.to_s : "COMPUTE-NODE"
+  rescue NameError
+    "COMPUTE-NODE"
+  end
+  job_port = begin
+    (port && !port.to_s.empty?) ? port.to_s : "&lt;pending — reopen when Running&gt;"
+  rescue NameError
+    "&lt;pending — reopen when Running&gt;"
+  end
+  job_id = (session.job_id rescue "")
+
+  remote_user = cfg["remote_user_override"]
+  remote_user = ENV["USER"] if (remote_user.nil? || remote_user.empty?)
+
+  host_alias_val = begin
+    (host_alias && !host_alias.to_s.empty?) ? host_alias.to_s : "hpc-job"
+  rescue NameError
+    "hpc-job"
+  end
+  login_alias = "#{host_alias_val}-login"
+
+  # Build the ~/.ssh/config block. The node entry tunnels through the login
+  # host via ProxyJump and targets the in-job sshd's port. No IdentityFile: the
+  # user's existing key/agent (the one that reaches the login host) authenticates
+  # the final hop, since sshd uses the default ~/.ssh/authorized_keys.
+  def node_block(host_alias, node_fqdn, remote_user, job_port, login_alias,
+                 extra_cfg)
+    a = []
+    a << "Host #{host_alias}"
+    a << "    HostName #{node_fqdn}"
+    a << "    User #{remote_user}"
+    a << "    Port #{job_port}"
+    a << "    ProxyJump #{login_alias}"
+    a << "    StrictHostKeyChecking accept-new"
+    a << "    UserKnownHostsFile /dev/null"
+    extra_cfg.each { |l| a << "    #{l}" }
+    a
+  end
+
+  login_block = [
+    "Host #{login_alias}",
+    "    HostName #{login_host}",
+    "    User #{remote_user}",
+  ]
+
+  primary = ["# >>> #{host_alias_val} (#{cluster_name}) >>>"] + login_block + [""] +
+            node_block(host_alias_val, node_fqdn, remote_user, job_port,
+                       login_alias, extra_cfg) +
+            ["# <<< #{host_alias_val} <<<"]
+  ssh_block = primary.join("\n")
+-%>
+
+<div class="hpc-ssh-connect">
+  <h4>Connect to your HPC job over SSH</h4>
+
+  <p>
+    An SSH server is running on
+    <strong><code><%= node_fqdn %></code></strong>
+    <%- unless job_id.to_s.empty? -%>(job <code><%= job_id %></code>)<%- end -%>,
+    waiting for your connection. It runs inside the Slurm job, so any shell you
+    open through it is bound by the job's CPU, memory, and GPU limits. Connect
+    from your own machine by tunneling through the login node
+    <code><%= login_host %></code>.
+  </p>
+
+  <div class="cgroup-note">
+    This uses your <strong>existing SSH key</strong> — the same one that gets
+    you to <code><%= login_host %></code> — so there's nothing extra to install.
+  </div>
+
+  <ol class="steps">
+    <li>
+      Add this block to your SSH config file (the path is OS-specific — see the
+      tabs below):
+      <div class="ssh-block-wrap">
+        <button type="button" class="btn btn-default btn-xs copy-btn"
+                onclick="copyBlock('ssh-block', this)">Copy</button>
+        <pre id="ssh-block" style="background:#1d262c !important;color:#dfe7ea !important;border:1px solid #2a363d !important;border-radius:4px;padding:12px;font-size:12.5px;overflow-x:auto;"><%= ssh_block %></pre>
+      </div>
+    </li>
+    <li>
+      Connect with: <code>ssh <%= host_alias_val %></code>
+      &nbsp;(or point any SSH-based tool at the <code><%= host_alias_val %></code> host).
+    </li>
+    <li>
+      The session — and the job — end when you release this session card or the
+      walltime expires.
+    </li>
+  </ol>
+
+  <div class="os-help">
+    <h5>Per-OS setup</h5>
+    <div class="os-tabs" role="tablist">
+      <button type="button" class="os-tab active" data-os="win"
+              role="tab" onclick="showOs('win')">Windows</button>
+      <button type="button" class="os-tab" data-os="mac"
+              role="tab" onclick="showOs('mac')">macOS</button>
+      <button type="button" class="os-tab" data-os="linux"
+              role="tab" onclick="showOs('linux')">Linux</button>
+    </div>
+
+    <div class="os-panel" data-os="win">
+      <ol>
+        <li>
+          Ensure an OpenSSH client is present (Windows 10/11 include one;
+          otherwise enable “OpenSSH Client” under Settings → Apps → Optional
+          features).
+        </li>
+        <li>
+          Edit <code>%USERPROFILE%\.ssh\config</code>
+          (e.g. <code>C:\Users\&lt;you&gt;\.ssh\config</code>); create the
+          <code>.ssh</code> folder and <code>config</code> file if absent. In
+          PowerShell:
+          <pre class="cmd" style="background:#1d262c !important;color:#dfe7ea !important;border:1px solid #2a363d !important;border-radius:4px;padding:8px 10px;font-size:12px;margin:.4em 0 0;overflow-x:auto;white-space:pre;">mkdir $HOME\.ssh -Force; notepad $HOME\.ssh\config</pre>
+          Paste the block above and save.
+        </li>
+        <li>Run <code>ssh <%= host_alias_val %></code> from PowerShell or Terminal.</li>
+      </ol>
+    </div>
+
+    <div class="os-panel" data-os="mac" hidden>
+      <ol>
+        <li>macOS already ships the <code>ssh</code> client.</li>
+        <li>
+          Edit <code>~/.ssh/config</code>. In Terminal:
+          <pre class="cmd" style="background:#1d262c !important;color:#dfe7ea !important;border:1px solid #2a363d !important;border-radius:4px;padding:8px 10px;font-size:12px;margin:.4em 0 0;overflow-x:auto;white-space:pre;">mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh
+open -e ~/.ssh/config        # or: nano ~/.ssh/config</pre>
+          Paste the block above and save, then:
+          <pre class="cmd" style="background:#1d262c !important;color:#dfe7ea !important;border:1px solid #2a363d !important;border-radius:4px;padding:8px 10px;font-size:12px;margin:.4em 0 0;overflow-x:auto;white-space:pre;">chmod 600 ~/.ssh/config</pre>
+        </li>
+        <li>Run <code>ssh <%= host_alias_val %></code>.</li>
+      </ol>
+    </div>
+
+    <div class="os-panel" data-os="linux" hidden>
+      <ol>
+        <li>
+          The <code>ssh</code> client is usually present (otherwise install
+          <code>openssh-client</code> via your package manager).
+        </li>
+        <li>
+          Edit <code>~/.ssh/config</code>. In a terminal:
+          <pre class="cmd" style="background:#1d262c !important;color:#dfe7ea !important;border:1px solid #2a363d !important;border-radius:4px;padding:8px 10px;font-size:12px;margin:.4em 0 0;overflow-x:auto;white-space:pre;">mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh
+nano ~/.ssh/config           # or your editor of choice</pre>
+          Paste the block above and save, then:
+          <pre class="cmd" style="background:#1d262c !important;color:#dfe7ea !important;border:1px solid #2a363d !important;border-radius:4px;padding:8px 10px;font-size:12px;margin:.4em 0 0;overflow-x:auto;white-space:pre;">chmod 600 ~/.ssh/config</pre>
+        </li>
+        <li>Run <code>ssh <%= host_alias_val %></code>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="status-row">
+    <h5>Live status</h5>
+    <ul class="status-list">
+      <li>Compute node: <code><%= node_fqdn %></code></li>
+      <li>Login (jump) host: <code><%= login_host %></code></li>
+      <li>SSH alias: <code><%= host_alias_val %></code></li>
+      <li>Port: <code><%= job_port %></code></li>
+    </ul>
+    <p class="help-block">
+      Re-launching gives a new node and port, so re-copy the config block next
+      time (the <code>HostName</code> and <code>Port</code> change). The block is
+      fenced with <code># &gt;&gt;&gt; <%= host_alias_val %> &gt;&gt;&gt;</code>
+      markers for easy replacement.
+    </p>
+  </div>
+</div>
+
+<style>
+  .hpc-ssh-connect { max-width: 720px; }
+  /* Force the terminal look even if the dashboard theme styles pre/code.
+     The inline styles on each <pre> are the primary defense (in case this
+     stylesheet is stripped); this reinforces them and covers descendants. */
+  .hpc-ssh-connect pre#ssh-block,
+  .hpc-ssh-connect pre#ssh-block-fallback,
+  .hpc-ssh-connect pre.cmd {
+    background: #1d262c !important;
+    color: #dfe7ea !important;
+    border: 1px solid #2a363d !important;
+  }
+  .hpc-ssh-connect pre#ssh-block *,
+  .hpc-ssh-connect pre#ssh-block-fallback *,
+  .hpc-ssh-connect pre.cmd * {
+    background: transparent !important;
+    color: #dfe7ea !important;
+  }
+  .cgroup-note {
+    background: #EEEDFE; border: 1px solid #534AB7; color: #26215C;
+    border-radius: 4px; padding: 10px 12px; margin: .6em 0 1em; font-size: 13px;
+  }
+  .steps > li { margin-bottom: .6em; }
+  .ssh-block-wrap { position: relative; margin-top: .4em; }
+  .copy-btn { position: absolute; top: 6px; right: 6px; }
+  .os-help { margin-top: 1.2em; }
+  .os-tabs { display: flex; gap: 4px; border-bottom: 1px solid #ccc; margin-bottom: .8em; }
+  .os-tab {
+    border: 1px solid transparent; border-bottom: none; background: none;
+    padding: 6px 14px; cursor: pointer; font-size: 13px; border-radius: 6px 6px 0 0;
+    color: #555;
+  }
+  .os-tab.active {
+    background: #f3f3f0; border-color: #ccc; color: #1d262c; font-weight: 500;
+    margin-bottom: -1px;
+  }
+  .os-panel ol { margin: 0; padding-left: 1.3em; }
+  .os-panel > ol > li { margin-bottom: .6em; }
+  .status-row { margin-top: 1.2em; padding-top: .8em; border-top: 1px solid #ddd; }
+  .status-list { list-style: none; padding-left: 0; }
+  .status-list > li { font-family: monospace; font-size: 13px; margin: 2px 0; }
+</style>
+
+<script>
+  function copyBlock(id, btn) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var text = el.innerText;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+    } else {
+      var r = document.createRange();
+      r.selectNode(el);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(r);
+      document.execCommand("copy");
+      window.getSelection().removeAllRanges();
+    }
+    if (btn) {
+      var t = btn.innerText; btn.innerText = "Copied!";
+      setTimeout(function () { btn.innerText = t; }, 1500);
+    }
+  }
+
+  function showOs(os) {
+    var tabs = document.querySelectorAll(".os-tab");
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].classList.toggle("active", tabs[i].getAttribute("data-os") === os);
+    }
+    var panels = document.querySelectorAll(".os-panel");
+    for (var j = 0; j < panels.length; j++) {
+      panels[j].hidden = panels[j].getAttribute("data-os") !== os;
+    }
+  }
+
+  (function () {
+    var p = (navigator.platform || "") + " " + (navigator.userAgent || "");
+    var os = "win";
+    if (/Mac/i.test(p)) { os = "mac"; }
+    else if (/Linux|X11/i.test(p) && !/Android/i.test(p)) { os = "linux"; }
+    showOs(os);
+  })();
+</script>
